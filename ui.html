@@ -1,0 +1,960 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        --bg: var(--figma-color-bg, #ffffff);
+        --bg-secondary: var(--figma-color-bg-secondary, #f5f6f8);
+        --bg-tertiary: var(--figma-color-bg-tertiary, #ebedf0);
+        --text: var(--figma-color-text, #111827);
+        --text-secondary: var(--figma-color-text-secondary, #6b7280);
+        --border: var(--figma-color-border, #e5e7eb);
+        --brand: var(--figma-color-bg-brand, #5b23ff);
+        --brand-hover: var(--figma-color-bg-brand-hover, #4a14e0);
+        --brand-text: var(--figma-color-text-onbrand, #ffffff);
+        --danger: var(--figma-color-bg-danger, #e11d48);
+        --warn-bg: var(--figma-color-bg-warning-tertiary, rgba(245, 158, 11, 0.12));
+        --warn-border: var(--figma-color-border-warning, #f59e0b);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family:
+          "Inter",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        padding: 0;
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .container {
+        padding: 14px 16px 56px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .header h2 {
+        margin: 0 0 2px 0;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+
+      .tagline {
+        margin: 0;
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      .card {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+      }
+
+      .card-title-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+
+      .card-title {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-secondary);
+      }
+
+      .pill-badge {
+        font-size: 10px;
+        font-weight: 600;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--bg-tertiary);
+        color: var(--text-secondary);
+      }
+
+      /* Segmented controls */
+      .segmented {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        background: var(--bg-tertiary);
+        padding: 3px;
+        border-radius: 8px;
+      }
+
+      .seg-btn {
+        padding: 8px 10px;
+        background: transparent;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        transition: all 0.15s ease;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1px;
+      }
+
+      .seg-btn span.sub {
+        font-size: 10px;
+        font-weight: 500;
+        opacity: 0.78;
+      }
+
+      .seg-btn.active {
+        background: var(--bg);
+        color: var(--text);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+      }
+
+      .scope-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .scope-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .scope-pills {
+        display: inline-flex;
+        background: var(--bg-tertiary);
+        padding: 2px;
+        border-radius: 6px;
+        gap: 2px;
+      }
+
+      .scope-btn {
+        border: none;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 11px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+
+      .scope-btn.active {
+        background: var(--bg);
+        color: var(--text);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+      }
+
+      /* Strength slider */
+      .strength-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 6px;
+      }
+
+      .strength-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .strength-value {
+        font-family: "Monaco", "Courier New", monospace;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .reset-mini {
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--text-secondary);
+        border-radius: 4px;
+        padding: 1px 6px;
+        font-size: 10px;
+        cursor: pointer;
+        display: none;
+      }
+
+      .reset-mini.visible {
+        display: inline-block;
+      }
+
+      input[type="range"] {
+        width: 100%;
+        accent-color: var(--brand);
+        cursor: pointer;
+        margin: 2px 0 4px;
+      }
+
+      .range-ticks {
+        display: flex;
+        justify-content: space-between;
+        font-size: 10px;
+        color: var(--text-secondary);
+      }
+
+      /* Action buttons */
+      .action-stack {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .btn {
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition: all 0.15s ease;
+        text-align: center;
+      }
+
+      .btn-primary {
+        background: linear-gradient(135deg, #5b23ff 0%, #8f00d3 100%);
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(91, 35, 255, 0.25);
+      }
+
+      .btn-primary:hover {
+        filter: brightness(1.06);
+      }
+
+      .btn-primary.active {
+        background: linear-gradient(135deg, #e11d48 0%, #f97316 100%);
+        box-shadow: 0 3px 10px rgba(225, 29, 72, 0.25);
+      }
+
+      .btn-secondary {
+        background: var(--bg);
+        color: var(--text);
+        border-color: var(--border);
+      }
+
+      .btn-secondary:hover {
+        background: var(--bg-tertiary);
+      }
+
+      .hint-text {
+        margin: 8px 0 0;
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      /* Quick Hex Tester */
+      .hex-tester-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+
+      .color-picker-input {
+        width: 34px;
+        height: 30px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: transparent;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .hex-input {
+        flex: 1;
+        height: 30px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Monaco", "Courier New", monospace;
+        font-size: 12px;
+        text-transform: uppercase;
+      }
+
+      .hex-input:focus {
+        outline: 2px solid var(--brand);
+        outline-offset: -1px;
+      }
+
+      .preset-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-bottom: 12px;
+      }
+
+      .preset-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Monaco", "Courier New", monospace;
+        font-size: 10px;
+        cursor: pointer;
+      }
+
+      .preset-chip:hover {
+        border-color: var(--brand);
+      }
+
+      .preset-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+      }
+
+      /* 3-POV Swatch Comparison */
+      .pov-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .pov-col {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px;
+        text-align: center;
+      }
+
+      .pov-label {
+        font-size: 10px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        margin-bottom: 6px;
+      }
+
+      .color-swatch {
+        width: 100%;
+        height: 54px;
+        border-radius: 6px;
+        border: 1px solid rgba(128, 128, 128, 0.25);
+        margin-bottom: 6px;
+        cursor: pointer;
+        transition: transform 0.1s ease;
+      }
+
+      .color-swatch:active {
+        transform: scale(0.97);
+      }
+
+      .color-hex {
+        font-family: "Monaco", "Courier New", monospace;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text);
+        cursor: pointer;
+        user-select: all;
+      }
+
+      .color-meta {
+        font-size: 10px;
+        color: var(--text-secondary);
+        margin-top: 2px;
+      }
+
+      /* Analysis summary */
+      .analysis {
+        background: var(--warn-bg);
+        border-left: 3px solid var(--warn-border);
+        border-radius: 6px;
+        padding: 9px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .analysis-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+      }
+
+      .analysis-label {
+        color: var(--text-secondary);
+        font-weight: 500;
+      }
+
+      .analysis-value {
+        font-weight: 700;
+        font-family: "Monaco", "Courier New", monospace;
+      }
+
+      .impact-badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .impact-high {
+        background: rgba(220, 38, 38, 0.15);
+        color: #dc2626;
+      }
+
+      .impact-medium {
+        background: rgba(234, 88, 12, 0.15);
+        color: #ea580c;
+      }
+
+      .impact-low {
+        background: rgba(22, 163, 74, 0.15);
+        color: #16a34a;
+      }
+
+      /* Status banner */
+      .status-bar {
+        position: fixed;
+        bottom: 10px;
+        left: 16px;
+        right: 16px;
+        padding: 8px 12px;
+        background: #18181b;
+        color: #ffffff;
+        border-radius: 8px;
+        font-size: 11px;
+        font-weight: 600;
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+        z-index: 20;
+      }
+
+      .status-bar.visible {
+        display: flex;
+      }
+
+      .status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #22c55e;
+        display: inline-block;
+        margin-right: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h2>OLED ↔ LCD Display Simulator</h2>
+        <p class="tagline">
+          Perceptual appearance preview between standard LCD and OLED screens
+        </p>
+      </div>
+
+      <!-- Mode Selector -->
+      <div class="card">
+        <div class="card-title-row">
+          <span class="card-title">Simulation View</span>
+          <span class="pill-badge" id="modeBadge">LCD → OLED</span>
+        </div>
+        <div class="segmented">
+          <button class="seg-btn active" id="oledMode" type="button">
+            <span>OLED View</span>
+            <span class="sub">How LCD picks look on OLED</span>
+          </button>
+          <button class="seg-btn" id="lcdMode" type="button">
+            <span>LCD View</span>
+            <span class="sub">How OLED looks on LCD</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Strength Slider -->
+      <div class="card">
+        <div class="strength-header">
+          <span class="card-title">Simulation Strength</span>
+          <div class="strength-controls">
+            <button class="reset-mini" id="resetStrengthBtn" type="button">
+              Reset
+            </button>
+            <span class="strength-value" id="strengthValue">100%</span>
+          </div>
+        </div>
+        <input
+          type="range"
+          id="strengthSlider"
+          min="0"
+          max="150"
+          step="5"
+          value="100"
+        />
+        <div class="range-ticks">
+          <span>0% (Off)</span>
+          <span>60% (Calibrated)</span>
+          <span>100% (Vivid)</span>
+          <span>150%</span>
+        </div>
+      </div>
+
+      <!-- Canvas Controls -->
+      <div class="card">
+        <div class="scope-row">
+          <span class="scope-label">Canvas Scope</span>
+          <div class="scope-pills">
+            <button class="scope-btn active" id="scopePageBtn" type="button">
+              Entire Page
+            </button>
+            <button class="scope-btn" id="scopeSelectionBtn" type="button">
+              Selection
+            </button>
+          </div>
+        </div>
+
+        <div class="action-stack">
+          <button class="btn btn-primary" id="toggleBtn" type="button">
+            Activate Simulation
+          </button>
+          <button class="btn btn-secondary" id="duplicateBtn" type="button">
+            Duplicate Preview
+          </button>
+        </div>
+        <p class="hint-text" id="canvasHint">
+          Duplicate Preview creates a safe side-by-side copy without detaching
+          Styles or Variables.
+        </p>
+      </div>
+
+      <!-- 3-POV Color Inspector & Quick Hex Tester -->
+      <div class="card">
+        <div class="card-title-row">
+          <span class="card-title">3-POV Color Inspector</span>
+          <span class="pill-badge" id="inspectorSource">Quick Hex Tester</span>
+        </div>
+
+        <div class="hex-tester-row">
+          <input
+            type="color"
+            class="color-picker-input"
+            id="colorPicker"
+            value="#5B23FF"
+            title="Pick any color to test"
+          />
+          <input
+            type="text"
+            class="hex-input"
+            id="hexInput"
+            value="#5B23FF"
+            maxlength="7"
+            placeholder="#5B23FF"
+          />
+        </div>
+
+        <div class="preset-row" id="presetRow">
+          <button class="preset-chip" data-hex="#5B23FF" type="button">
+            <span class="preset-dot" style="background: #5b23ff"></span>#5B23FF
+          </button>
+          <button class="preset-chip" data-hex="#FF5722" type="button">
+            <span class="preset-dot" style="background: #ff5722"></span>#FF5722
+          </button>
+          <button class="preset-chip" data-hex="#FF4081" type="button">
+            <span class="preset-dot" style="background: #ff4081"></span>#FF4081
+          </button>
+          <button class="preset-chip" data-hex="#8BC34A" type="button">
+            <span class="preset-dot" style="background: #8bc34a"></span>#8BC34A
+          </button>
+          <button class="preset-chip" data-hex="#38BDF8" type="button">
+            <span class="preset-dot" style="background: #38bdf8"></span>#38BDF8
+          </button>
+          <button class="preset-chip" data-hex="#1A1B2E" type="button">
+            <span class="preset-dot" style="background: #1a1b2e"></span>#1A1B2E
+          </button>
+        </div>
+
+        <div class="pov-grid">
+          <div class="pov-col">
+            <div class="pov-label">Picked (As Is)</div>
+            <div class="color-swatch" id="originalSwatch" title="Click to copy hex"></div>
+            <div class="color-hex" id="originalHex">#5B23FF</div>
+            <div class="color-meta" id="originalMeta">L* -</div>
+          </div>
+
+          <div class="pov-col">
+            <div class="pov-label">OLED View</div>
+            <div class="color-swatch" id="oledSwatch" title="Click to copy hex"></div>
+            <div class="color-hex" id="oledHex">-</div>
+            <div class="color-meta" id="oledMeta">L* -</div>
+          </div>
+
+          <div class="pov-col">
+            <div class="pov-label">LCD View</div>
+            <div class="color-swatch" id="lcdSwatch" title="Click to copy hex"></div>
+            <div class="color-hex" id="lcdHex">-</div>
+            <div class="color-meta" id="lcdMeta">L* -</div>
+          </div>
+        </div>
+
+        <div class="analysis">
+          <div class="analysis-row">
+            <span class="analysis-label">Perceptual Shift (OLED):</span>
+            <span class="impact-badge impact-low" id="impactBadge">-</span>
+          </div>
+          <div class="analysis-row">
+            <span class="analysis-label">OKLab Delta / L* Shift:</span>
+            <span class="analysis-value" id="deltaSummary">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="status-bar" id="statusBar">
+      <span><span class="status-dot"></span><span id="statusText">Simulation Active</span></span>
+      <span id="statusDetail"></span>
+    </div>
+
+    <script>
+      let isSimulationActive = false;
+      let currentMode = "oled";
+      let currentScope = "page";
+      let currentStrength = 1.0;
+      let lastTestedHex = "#5B23FF";
+      let hasCanvasSelection = false;
+      let strengthTimer = null;
+      let toastTimer = null;
+
+      const toggleBtn = document.getElementById("toggleBtn");
+      const duplicateBtn = document.getElementById("duplicateBtn");
+      const oledModeBtn = document.getElementById("oledMode");
+      const lcdModeBtn = document.getElementById("lcdMode");
+      const modeBadge = document.getElementById("modeBadge");
+      const scopePageBtn = document.getElementById("scopePageBtn");
+      const scopeSelectionBtn = document.getElementById("scopeSelectionBtn");
+      const strengthSlider = document.getElementById("strengthSlider");
+      const strengthValue = document.getElementById("strengthValue");
+      const resetStrengthBtn = document.getElementById("resetStrengthBtn");
+      const inspectorSource = document.getElementById("inspectorSource");
+      const colorPicker = document.getElementById("colorPicker");
+      const hexInput = document.getElementById("hexInput");
+      const originalSwatch = document.getElementById("originalSwatch");
+      const oledSwatch = document.getElementById("oledSwatch");
+      const lcdSwatch = document.getElementById("lcdSwatch");
+      const originalHex = document.getElementById("originalHex");
+      const oledHex = document.getElementById("oledHex");
+      const lcdHex = document.getElementById("lcdHex");
+      const originalMeta = document.getElementById("originalMeta");
+      const oledMeta = document.getElementById("oledMeta");
+      const lcdMeta = document.getElementById("lcdMeta");
+      const impactBadge = document.getElementById("impactBadge");
+      const deltaSummary = document.getElementById("deltaSummary");
+      const statusBar = document.getElementById("statusBar");
+      const statusText = document.getElementById("statusText");
+      const statusDetail = document.getElementById("statusDetail");
+
+      function post(msg) {
+        parent.postMessage({ pluginMessage: msg }, "*");
+      }
+
+      function setModeUI(mode) {
+        currentMode = mode;
+        oledModeBtn.classList.toggle("active", mode === "oled");
+        lcdModeBtn.classList.toggle("active", mode === "lcd");
+        modeBadge.textContent = mode === "oled" ? "LCD → OLED" : "OLED → LCD";
+      }
+
+      function setScopeUI(scope) {
+        currentScope = scope;
+        scopePageBtn.classList.toggle("active", scope === "page");
+        scopeSelectionBtn.classList.toggle("active", scope === "selection");
+      }
+
+      function setStrengthUI(strength) {
+        currentStrength = strength;
+        const pct = Math.round(strength * 100);
+        strengthSlider.value = String(pct);
+        strengthValue.textContent = pct + "%";
+        resetStrengthBtn.classList.toggle("visible", pct !== 100);
+      }
+
+      function updateStatusBar() {
+        if (isSimulationActive) {
+          statusBar.classList.add("visible");
+          statusText.textContent = `${currentMode.toUpperCase()} View Active`;
+          statusDetail.textContent = `${currentScope === "page" ? "Page" : "Selection"} · ${Math.round(currentStrength * 100)}%`;
+        } else {
+          statusBar.classList.remove("visible");
+        }
+      }
+
+      function flashToast(text, detail = "") {
+        clearTimeout(toastTimer);
+        statusBar.classList.add("visible");
+        statusText.textContent = text;
+        statusDetail.textContent = detail;
+        toastTimer = setTimeout(() => {
+          updateStatusBar();
+        }, 2200);
+      }
+
+      function renderComparison(data, sourceLabel) {
+        inspectorSource.textContent = sourceLabel;
+        lastTestedHex = data.originalHex;
+        hexInput.value = data.originalHex;
+        colorPicker.value = data.originalHex;
+
+        originalSwatch.style.backgroundColor = data.originalHex;
+        oledSwatch.style.backgroundColor = data.oledHex;
+        lcdSwatch.style.backgroundColor = data.lcdHex;
+
+        originalHex.textContent = data.originalHex;
+        oledHex.textContent = data.oledHex;
+        lcdHex.textContent = data.lcdHex;
+
+        originalMeta.textContent = `L* ${data.lightness.toFixed(1)}`;
+        const dOled = data.lightnessChange;
+        const dLcd = data.lcdLightnessChange;
+        oledMeta.textContent = `L* ${data.oledLightness.toFixed(1)} (${dOled >= 0 ? "+" : ""}${dOled.toFixed(1)})`;
+        lcdMeta.textContent = `L* ${data.lcdLightness.toFixed(1)} (${dLcd >= 0 ? "+" : ""}${dLcd.toFixed(1)})`;
+
+        const delta = data.perceptualDelta;
+        deltaSummary.textContent = `ΔE ${delta.toFixed(1)} · ΔL* ${dOled >= 0 ? "+" : ""}${dOled.toFixed(1)}`;
+
+        if (delta >= 7 || Math.abs(dOled) >= 8) {
+          impactBadge.textContent = "High Shift";
+          impactBadge.className = "impact-badge impact-high";
+        } else if (delta >= 3 || Math.abs(dOled) >= 3.5) {
+          impactBadge.textContent = "Medium Shift";
+          impactBadge.className = "impact-badge impact-medium";
+        } else {
+          impactBadge.textContent = "Low Shift";
+          impactBadge.className = "impact-badge impact-low";
+        }
+      }
+
+      function triggerHexTest(rawHex) {
+        const cleaned = rawHex.trim();
+        const normalized = cleaned.startsWith("#") ? cleaned : "#" + cleaned;
+        if (/^#[0-9a-fA-F]{6}$/.test(normalized)) {
+          lastTestedHex = normalized.toUpperCase();
+          post({
+            type: "simulate-color",
+            hex: lastTestedHex,
+            strength: currentStrength,
+          });
+        }
+      }
+
+      function copyHex(el) {
+        const val = el.textContent;
+        if (!val || val === "-") return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).catch(() => {});
+        }
+        flashToast(`Copied ${val}`, "Clipboard");
+      }
+
+      // Event listeners
+      oledModeBtn.onclick = () => {
+        if (currentMode !== "oled") {
+          setModeUI("oled");
+          post({ type: "change-mode", mode: "oled" });
+          updateStatusBar();
+        }
+      };
+
+      lcdModeBtn.onclick = () => {
+        if (currentMode !== "lcd") {
+          setModeUI("lcd");
+          post({ type: "change-mode", mode: "lcd" });
+          updateStatusBar();
+        }
+      };
+
+      scopePageBtn.onclick = () => {
+        if (currentScope !== "page") {
+          setScopeUI("page");
+          post({ type: "change-scope", scope: "page" });
+        }
+      };
+
+      scopeSelectionBtn.onclick = () => {
+        if (currentScope !== "selection") {
+          setScopeUI("selection");
+          post({ type: "change-scope", scope: "selection" });
+        }
+      };
+
+      toggleBtn.onclick = () => {
+        post({
+          type: "toggle-simulation",
+          mode: currentMode,
+          scope: currentScope,
+          strength: currentStrength,
+        });
+      };
+
+      duplicateBtn.onclick = () => {
+        post({
+          type: "duplicate-preview",
+          mode: currentMode,
+          strength: currentStrength,
+        });
+      };
+
+      strengthSlider.oninput = (e) => {
+        const pct = Number(e.target.value);
+        setStrengthUI(pct / 100);
+        clearTimeout(strengthTimer);
+        strengthTimer = setTimeout(() => {
+          post({ type: "update-strength", strength: currentStrength });
+          if (!hasCanvasSelection) {
+            triggerHexTest(lastTestedHex);
+          }
+          updateStatusBar();
+        }, 60);
+      };
+
+      resetStrengthBtn.onclick = () => {
+        setStrengthUI(1.0);
+        post({ type: "update-strength", strength: 1.0 });
+        if (!hasCanvasSelection) {
+          triggerHexTest(lastTestedHex);
+        }
+        updateStatusBar();
+      };
+
+      colorPicker.oninput = (e) => {
+        hasCanvasSelection = false;
+        triggerHexTest(e.target.value);
+      };
+
+      hexInput.oninput = (e) => {
+        const val = e.target.value.trim();
+        if (/^#?[0-9a-fA-F]{6}$/.test(val)) {
+          hasCanvasSelection = false;
+          triggerHexTest(val);
+        }
+      };
+
+      hexInput.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          hasCanvasSelection = false;
+          triggerHexTest(hexInput.value);
+        }
+      };
+
+      document.getElementById("presetRow").onclick = (e) => {
+        const chip = e.target.closest(".preset-chip");
+        if (!chip) return;
+        hasCanvasSelection = false;
+        triggerHexTest(chip.dataset.hex);
+      };
+
+      originalSwatch.onclick = () => copyHex(originalHex);
+      originalHex.onclick = () => copyHex(originalHex);
+      oledSwatch.onclick = () => copyHex(oledHex);
+      oledHex.onclick = () => copyHex(oledHex);
+      lcdSwatch.onclick = () => copyHex(lcdHex);
+      lcdHex.onclick = () => copyHex(lcdHex);
+
+      // Plugin message listener
+      onmessage = (event) => {
+        const msg = event.data.pluginMessage;
+        if (!msg) return;
+
+        switch (msg.type) {
+          case "init-state":
+            isSimulationActive = !!msg.isActive;
+            setModeUI(msg.mode || "oled");
+            setScopeUI(msg.scope || "page");
+            setStrengthUI(
+              typeof msg.strength === "number" ? msg.strength : 1.0,
+            );
+            toggleBtn.textContent = isSimulationActive
+              ? "Restore Original Colors"
+              : "Activate Simulation";
+            toggleBtn.classList.toggle("active", isSimulationActive);
+            updateStatusBar();
+            break;
+
+          case "simulation-activated":
+            isSimulationActive = true;
+            setModeUI(msg.mode || currentMode);
+            toggleBtn.textContent = "Restore Original Colors";
+            toggleBtn.classList.add("active");
+            updateStatusBar();
+            break;
+
+          case "simulation-deactivated":
+            isSimulationActive = false;
+            toggleBtn.textContent = "Activate Simulation";
+            toggleBtn.classList.remove("active");
+            updateStatusBar();
+            break;
+
+          case "mode-changed":
+            setModeUI(msg.mode || currentMode);
+            updateStatusBar();
+            break;
+
+          case "strength-updated":
+            updateStatusBar();
+            break;
+
+          case "preview-duplicated":
+            flashToast(
+              `Duplicated ${msg.cloneCount} ${msg.mode.toUpperCase()} preview`,
+              `${msg.colorCount} colors`,
+            );
+            break;
+
+          case "simulation-error":
+            flashToast(msg.message || "Action requires a selection");
+            break;
+
+          case "selection-changed":
+            hasCanvasSelection = true;
+            renderComparison(msg.data, "Canvas Selection");
+            break;
+
+          case "selection-cleared":
+            hasCanvasSelection = false;
+            triggerHexTest(lastTestedHex);
+            break;
+
+          case "color-simulated":
+            renderComparison(msg.data, "Quick Hex Tester");
+            break;
+        }
+      };
+
+      // Initialize
+      post({ type: "init" });
+      triggerHexTest(lastTestedHex);
+    </script>
+  </body>
+</html>

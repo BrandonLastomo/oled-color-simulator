@@ -1,0 +1,17 @@
+{
+  "name": "color-correction-figma-plugin",
+  "version": "1.0.0",
+  "main": "code.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "node tests/color-math.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "Figma plugin for perceptual OLED-on-LCD and LCD-on-OLED display color simulation",
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.123.0",
+    "typescript": "^5.9.3"
+  }
+}
