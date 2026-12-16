@@ -1,11 +1,12 @@
 /**
  * OLED Display Simulator - Main Figma Plugin Sandbox Code
- * Perceptual OKLab/OKLCH appearance simulation between LCD and OLED displays.
+ * Perceptual OKLab/OKLCH appearance simulation between LCD and OLED displays,
+ * evaluated with CIE 1976 L*a*b* (D65, 2° observer) color-difference metrics.
  * Kept in a single file without module exports for direct Figma sandbox compatibility.
  */
 
 // ============================================================================
-// COLOR MATH & PERCEPTUAL DISPLAY SIMULATION (OKLab / OKLCH)
+// COLOR MATH, CIELAB (D65), & PERCEPTUAL DISPLAY SIMULATION (OKLab / OKLCH)
 // ============================================================================
 
 interface ColorRGB {
@@ -14,41 +15,57 @@ interface ColorRGB {
   b: number; // 0-255
 }
 
+interface CielabColor {
+  L: number;
+  a: number;
+  b: number;
+}
+
+interface CielabDifference {
+  L1: number;
+  a1: number;
+  b1: number;
+  L2: number;
+  a2: number;
+  b2: number;
+  C1: number;
+  C2: number;
+  deltaL: number;
+  deltaC: number;
+  deltaE: number;
+}
+
 interface DisplayProfile {
-  name: string;
   gamma: number;
   blackLuminance: number; // cd/m² (nits)
   whiteLuminance: number; // cd/m² (nits)
-  contrastRatio: number;
-  colorGamut: "sRGB" | "DCI-P3" | "Adobe RGB";
-  gamutVolume: number;
+  gamutVolume: number; // Relative % vs sRGB
 }
 
 type SimulationMode = "oled" | "lcd";
 type SimulationScope = "selection" | "page";
 
 const LCD_STANDARD: DisplayProfile = {
-  name: "Standard LCD",
   gamma: 2.2,
   blackLuminance: 0.3,
   whiteLuminance: 300,
-  contrastRatio: 1000,
-  colorGamut: "sRGB",
   gamutVolume: 100,
 };
 
 const OLED_STANDARD: DisplayProfile = {
-  name: "OLED Display",
   gamma: 2.4,
   blackLuminance: 0.0001,
   whiteLuminance: 800,
-  contrastRatio: 8000000,
-  colorGamut: "DCI-P3",
   gamutVolume: 125,
 };
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
 }
 
 function sRGBToLinear(value: number): number {
@@ -65,6 +82,71 @@ function linearToSRGB(value: number): number {
     return Math.round(clamped * 12.92 * 255);
   }
   return Math.round((1.055 * Math.pow(clamped, 1 / 2.4) - 0.055) * 255);
+}
+
+/**
+ * Convert sRGB (0-255) to CIE 1976 L*a*b* under D65 standard illuminant (2° observer).
+ */
+function srgbToCielab(rgb: ColorRGB): CielabColor {
+  const r = sRGBToLinear(rgb.r);
+  const g = sRGBToLinear(rgb.g);
+  const b = sRGBToLinear(rgb.b);
+
+  const X = 0.4124564 * r + 0.3575761 * g + 0.1804375 * b;
+  const Y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
+  const Z = 0.0193339 * r + 0.119192 * g + 0.9503041 * b;
+
+  const Xn = 0.95047;
+  const Yn = 1.0;
+  const Zn = 1.08883;
+
+  const epsilon = 216 / 24389;
+  const kappa = 24389 / 27;
+  const f = (t: number): number =>
+    t > epsilon ? Math.cbrt(t) : (kappa * t + 16) / 116;
+
+  const fx = f(X / Xn);
+  const fy = f(Y / Yn);
+  const fz = f(Z / Zn);
+
+  return {
+    L: 116 * fy - 16,
+    a: 500 * (fx - fy),
+    b: 200 * (fy - fz),
+  };
+}
+
+/**
+ * Compute CIE 1976 L*a*b* color-difference metrics (ΔL*, ΔC*, ΔE*_ab) between original and simulated RGB.
+ */
+function computeCielabDifference(
+  orig: ColorRGB,
+  sim: ColorRGB,
+): CielabDifference {
+  const lab1 = srgbToCielab(orig);
+  const lab2 = srgbToCielab(sim);
+
+  const deltaL = lab1.L - lab2.L;
+  const C1 = Math.hypot(lab1.a, lab1.b);
+  const C2 = Math.hypot(lab2.a, lab2.b);
+  const deltaC = C1 - C2;
+  const deltaA = lab1.a - lab2.a;
+  const deltaB = lab1.b - lab2.b;
+  const deltaE = Math.hypot(deltaL, deltaA, deltaB);
+
+  return {
+    L1: lab1.L,
+    a1: lab1.a,
+    b1: lab1.b,
+    L2: lab2.L,
+    a2: lab2.a,
+    b2: lab2.b,
+    C1,
+    C2,
+    deltaL,
+    deltaC,
+    deltaE,
+  };
 }
 
 function srgbToOklab(color: ColorRGB): [number, number, number] {
@@ -210,20 +292,40 @@ function applyOledLightness(
   vividWeight: number,
   strength: number,
 ): number {
-  // Preserve near-cusp saturated primaries while deepening shadows (black crush) on neutrals & dark surfaces
+  // Drive shadow compression & gamma contrast from OLED_STANDARD vs LCD_STANDARD profiles
+  const gammaGain =
+    (OLED_STANDARD.gamma - LCD_STANDARD.gamma) / LCD_STANDARD.gamma;
+  const blackFloorDiff =
+    LCD_STANDARD.blackLuminance / LCD_STANDARD.whiteLuminance -
+    OLED_STANDARD.blackLuminance / OLED_STANDARD.whiteLuminance;
+
   const satDamp = clamp01(1 - Math.pow(vividWeight, 1.8));
-  const shadowMask = Math.max(0, 1 - L / 0.55);
-  const blackCrush = -0.07 * shadowMask * (L > 0.001 ? clamp01(L / 0.14) : 0);
-  const midContrast = -0.025 * Math.sin(Math.PI * clamp01(L)) * (1 - L);
-  return clamp01(L + (blackCrush + midContrast) * satDamp * strength);
+  const highlightProtect = 1 - smoothstep(0.9, 0.96, L);
+  const shadowMask = 1 - smoothstep(0.08, 0.58, L);
+  const nearZeroRamp = smoothstep(0.0, 0.12, L);
+
+  const blackCrush =
+    -(0.55 * gammaGain + 12 * blackFloorDiff) * shadowMask * nearZeroRamp;
+  const midContrast =
+    -0.24 * gammaGain * Math.sin(Math.PI * clamp01(L)) * (1 - L);
+
+  return clamp01(
+    L + (blackCrush + midContrast) * satDamp * highlightProtect * strength,
+  );
 }
 
 function applyLcdLightness(L: number, strength: number): number {
-  // Model LCD backlight bleed in linear light plus flatter midtone contrast
+  // Model LCD backlight bleed and flatter gamma directly from LCD_STANDARD vs OLED_STANDARD
+  const s = Math.min(1.5, Math.max(0, strength));
+  const blackFloorDiff =
+    LCD_STANDARD.blackLuminance / LCD_STANDARD.whiteLuminance -
+    OLED_STANDARD.blackLuminance / OLED_STANDARD.whiteLuminance;
+  const gammaFlatten = 1 - LCD_STANDARD.gamma / OLED_STANDARD.gamma;
+
   const linL = L * L * L;
-  const bleedLin = 0.003 * Math.min(1.5, Math.max(0, strength));
+  const bleedLin = 3.0 * blackFloorDiff * s;
   const liftedL = Math.cbrt(clamp01(linL + bleedLin * (1 - linL)));
-  const flatten = -0.03 * (L - 0.45) * Math.min(1.5, Math.max(0, strength));
+  const flatten = -0.34 * gammaFlatten * (L - 0.45) * s;
   return clamp01(liftedL + flatten);
 }
 
@@ -239,6 +341,12 @@ function simulateOLEDAppearance(
     return { r: color.r, g: color.g, b: color.b };
   }
 
+  // Strictly achromatic grayscale fast path (R === G === B)
+  if (color.r === color.g && color.g === color.b) {
+    const [L0] = srgbToOklab(color);
+    return oklabToSrgbGamutMapped(applyOledLightness(L0, 0, s), 0, 0);
+  }
+
   const maxRGB = Math.max(color.r, color.g, color.b);
   const minRGB = Math.min(color.r, color.g, color.b);
   const hsvSat = maxRGB === 0 ? 0 : (maxRGB - minRGB) / maxRGB;
@@ -248,48 +356,74 @@ function simulateOLEDAppearance(
   const vividWeight = clamp01((C0 / 0.22) * (0.4 + 0.6 * hsvSat));
   let LNew = applyOledLightness(L0, vividWeight, s);
 
-  if (C0 < 0.002) {
+  if (C0 < 1e-6) {
     return oklabToSrgbGamutMapped(LNew, 0, 0);
   }
 
   const h0 = ((Math.atan2(b0, a0) * 180) / Math.PI + 360) % 360;
-  const cWeight = clamp01(C0 / 0.08);
+  // Smooth C¹ transitions eliminate the C0 = 0.002 step cliff and protect near-whites (#FEFCFB)
+  const chromaGate = smoothstep(0.004, 0.065, C0);
+  const highlightProtect = 1 - smoothstep(0.91, 0.95, L0);
 
-  // 1. Red-Orange (29.25°..58°): pull toward pure OLED Red (29.0°)
+  // 1. Red-Orange (29.25°..58°): moderated gain (~0.46) deepens orange-red without collapsing G to 0
   const dFromRed = angleDiff(h0, 29.25);
-  const wRed = dFromRed > 0 ? hueGaussian(h0, 37, 13) : 0;
-  const shiftRed = -angleDiff(h0, 29.0) * 0.99 * wRed;
+  const wRed =
+    dFromRed > 0
+      ? smoothstep(0, 3.0, dFromRed) * hueGaussian(h0, 37, 13)
+      : 0;
+  const shiftRed = -angleDiff(h0, 29.0) * 0.46 * wRed;
 
-  // 2. Amber / Warm Gold (56°..104°): deepens warm gold toward orange-amber
+  // 2. Amber / Warm Gold (56°..104°): softened warm gold enrichment
   const dFromGold = angleDiff(h0, 56.0);
   const dToYellow = angleDiff(104.0, h0);
-  const wAmber = dFromGold > 0 && dToYellow > 0 ? hueGaussian(h0, 74, 13) : 0;
-  const shiftAmber = -dFromGold * 0.45 * wAmber;
+  const wAmber =
+    dFromGold > 0 && dToYellow > 0
+      ? smoothstep(0, 5.0, dFromGold) *
+        smoothstep(0, 5.0, dToYellow) *
+        hueGaussian(h0, 74, 13)
+      : 0;
+  const shiftAmber = -dFromGold * 0.27 * wAmber;
 
-  // 3. Yellow-Green / Lime (112°..142.5°): strips yellow phosphor cast toward pure emerald green
+  // 3. Yellow-Green / Lime (112°..142.5°): moderated shift toward cleaner emerald green
   const dToEmerald = angleDiff(142.5, h0);
   const dFromYellow = angleDiff(h0, 112.0);
   const wGreen =
-    dToEmerald > 0 && dFromYellow > 0 ? hueGaussian(h0, 130, 11) : 0;
-  const shiftGreen = dToEmerald * 0.72 * wGreen;
+    dToEmerald > 0 && dFromYellow > 0
+      ? smoothstep(0, 5.0, dToEmerald) *
+        smoothstep(0, 5.0, dFromYellow) *
+        hueGaussian(h0, 130, 11)
+      : 0;
+  const shiftGreen = dToEmerald * 0.43 * wGreen;
 
-  // 4. Sky-Blue / Cyan-Aqua (190°..248°): crisp azure/cyan separation
+  // 4. Sky-Blue / Cyan-Aqua (190°..248°): subtle azure separation
   const dToAzure = angleDiff(248.0, h0);
-  const wCyan = dToAzure > 0 ? hueGaussian(h0, 224, 18) : 0;
-  const shiftCyan = Math.min(10, dToAzure * 0.3) * wCyan;
+  const wCyan =
+    dToAzure > 0
+      ? smoothstep(0, 6.0, dToAzure) * hueGaussian(h0, 224, 18)
+      : 0;
+  const shiftCyan = Math.min(6, dToAzure * 0.18) * wCyan;
 
-  // 5. Blue-Violet (267.5°..314°): red subpixel pops on OLED -> pulls toward purple-violet
-  const dFromPureBlue = angleDiff(h0, 267.5);
+  // 5. Blue-Violet (277.5°..314°): preserves ColorChecker blues (<277.5°) while warming electric blue-violet (#5B23FF)
+  const dFromBlue = angleDiff(h0, 277.5);
   const dToPurple = angleDiff(314.0, h0);
   const wViolet =
-    dFromPureBlue > 0 && dToPurple > 0 ? hueGaussian(h0, 285, 16) : 0;
-  const shiftViolet = dToPurple * 0.85 * wViolet;
+    dFromBlue > 0 && dToPurple > 0
+      ? smoothstep(0, 3.2, dFromBlue) *
+        smoothstep(0, 5.0, dToPurple) *
+        hueGaussian(h0, 286, 15)
+      : 0;
+  const shiftViolet = dToPurple * 0.42 * wViolet;
 
-  // 6. Pink-Rose / Magenta-Red (332°..15°): pulls soft LCD rose toward crimson-pink
+  // 6. Pink-Rose / Magenta-Red (332°..15°): moderated crimson-rose richness
   const dToRose = angleDiff(15.0, h0);
   const dFromMagenta = angleDiff(h0, 332.0);
-  const wRose = dToRose > 0 && dFromMagenta > 0 ? hueGaussian(h0, 3.0, 14) : 0;
-  const shiftRose = dToRose * 0.65 * wRose;
+  const wRose =
+    dToRose > 0 && dFromMagenta > 0
+      ? smoothstep(0, 4.0, dToRose) *
+        smoothstep(0, 5.0, dFromMagenta) *
+        hueGaussian(h0, 3.0, 14)
+      : 0;
+  const shiftRose = dToRose * 0.38 * wRose;
 
   const totalHueShift =
     (shiftRed +
@@ -298,14 +432,14 @@ function simulateOLEDAppearance(
       shiftCyan +
       shiftViolet +
       shiftRose) *
-    cWeight *
+    chromaGate *
     s;
   const hNew = (h0 + totalHueShift + 360) % 360;
 
   const maxC0 = Math.max(0.04, maxSrgbChroma(L0, h0));
   const relC_srgb = clamp01(C0 / maxC0);
   const newCusp = findHueCusp(hNew);
-  const hueMoveFrac = clamp01(Math.abs(totalHueShift) / 6.0);
+  const hueMoveFrac = clamp01(Math.abs(totalHueShift) / 3.2);
   const vividRamp = clamp01((vividWeight - 0.35) / 0.45);
 
   // Pull lightness downward toward deeper primary cusps only for genuinely vivid shifted hues
@@ -313,13 +447,22 @@ function simulateOLEDAppearance(
     const cuspTrack = vividRamp * hueMoveFrac * clamp01(s);
     LNew = LNew + (newCusp.L - LNew) * cuspTrack;
   }
-  if (L0 > 0.72 && vividWeight < 0.45) {
-    LNew = clamp01(LNew - 0.025 * (1 - vividWeight) * clamp01(s));
-  }
 
-  // 7. Dark tinted surfaces (L < 0.30) keep subtle tint crisp against black crush; pastels gain vibrancy
-  const darkTintBoost = L0 < 0.3 ? 1 + 0.16 * (1 - L0 / 0.3) : 1;
-  const pastelBoost = 1 + 0.42 * (1 - 0.72 * vividWeight) * s;
+  // Smooth pastel headroom easing (vanishes on near-whites L > 0.92 and near-neutrals C < 0.004)
+  const pastelLightGate =
+    smoothstep(0.7, 0.8, L0) *
+    highlightProtect *
+    chromaGate *
+    clamp01(1 - vividWeight / 0.45);
+  LNew = clamp01(LNew - 0.014 * pastelLightGate * clamp01(s));
+
+  const gamutGain =
+    (OLED_STANDARD.gamutVolume - LCD_STANDARD.gamutVolume) /
+    LCD_STANDARD.gamutVolume;
+  const darkTintMask = 1 - smoothstep(0.1, 0.32, L0);
+  const darkTintBoost = 1 + 0.12 * darkTintMask * chromaGate * clamp01(s);
+  const pastelBoost =
+    1 + gamutGain * 0.92 * chromaGate * (1 - 0.68 * vividWeight) * s;
   const vividCuspTarget =
     relC_srgb * newCusp.C * vividRamp * hueMoveFrac * clamp01(s);
   const CTarget = Math.max(C0 * pastelBoost * darkTintBoost, vividCuspTarget);
@@ -344,31 +487,39 @@ function simulateLCDAppearance(
     return { r: color.r, g: color.g, b: color.b };
   }
 
+  if (color.r === color.g && color.g === color.b) {
+    const [L0] = srgbToOklab(color);
+    return oklabToSrgbGamutMapped(applyLcdLightness(L0, s), 0, 0);
+  }
+
   const [L0, a0, b0] = srgbToOklab(color);
   const C0 = Math.hypot(a0, b0);
   const LNew = applyLcdLightness(L0, s);
 
-  if (C0 < 0.002) {
+  if (C0 < 1e-6) {
     return oklabToSrgbGamutMapped(LNew, 0, 0);
   }
 
   const h0 = ((Math.atan2(b0, a0) * 180) / Math.PI + 360) % 360;
-  const cWeight = clamp01(C0 / 0.08);
+  const chromaGate = smoothstep(0.004, 0.065, C0);
 
-  // Inverse chromatic drift: weak LCD red shifts orange warmer & pulls violet toward blue;
-  // yellow-green phosphor shifts emerald warmer; rose washes cooler/paler
-  const shiftRedWarm = 11.0 * hueGaussian(h0, 34, 18);
-  const shiftVioletBlue = -26.0 * hueGaussian(h0, 290, 24);
-  const shiftGreenYellow = -12.0 * hueGaussian(h0, 142, 18);
-  const shiftRosePale = -8.0 * hueGaussian(h0, 6, 16);
+  // Balanced inverse chromatic drift matching moderated OLED zones
+  const shiftRedWarm = 6.0 * hueGaussian(h0, 34, 18);
+  const shiftVioletBlue = -13.5 * hueGaussian(h0, 294, 20);
+  const shiftGreenYellow = -7.0 * hueGaussian(h0, 142, 18);
+  const shiftRosePale = -4.5 * hueGaussian(h0, 6, 16);
 
   const dH =
     (shiftRedWarm + shiftVioletBlue + shiftGreenYellow + shiftRosePale) *
-    cWeight *
+    chromaGate *
     s;
   const hNew = (h0 + dH + 360) % 360;
 
-  const desat = 1 - 0.24 * (0.6 + 0.4 * cWeight) * Math.min(1.2, s);
+  const gamutRatio =
+    (OLED_STANDARD.gamutVolume - LCD_STANDARD.gamutVolume) /
+    OLED_STANDARD.gamutVolume;
+  const desat =
+    1 - gamutRatio * 0.9 * (0.5 + 0.5 * chromaGate) * Math.min(1.2, s);
   const CNew = Math.max(0, C0 * desat);
 
   const rad = (hNew * Math.PI) / 180;
@@ -412,14 +563,7 @@ function hexToRgb(hex: string): ColorRGB | null {
 }
 
 function calculateLightness(rgb: ColorRGB): number {
-  const r = sRGBToLinear(rgb.r);
-  const g = sRGBToLinear(rgb.g);
-  const b = sRGBToLinear(rgb.b);
-  const Y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  if (Y <= 0.008856) {
-    return 903.3 * Y;
-  }
-  return 116 * Math.pow(Y, 1 / 3) - 16;
+  return srgbToCielab(rgb).L;
 }
 
 function figmaColorToRgb(color: RGB | RGBA): ColorRGB {
@@ -441,15 +585,11 @@ function rgbToFigmaColor(rgb: ColorRGB): RGB {
 function computeColorComparison(originalRGB: ColorRGB, strength: number) {
   const oledSimulated = simulateOLEDAppearance(originalRGB, strength);
   const lcdSimulated = simulateLCDAppearance(originalRGB, strength);
-  const lightness = calculateLightness(originalRGB);
-  const oledLightness = calculateLightness(oledSimulated);
-  const lcdLightness = calculateLightness(lcdSimulated);
 
-  // Measure perceptual Euclidean shift in OKLab (scaled roughly to 0-100) for impact badge
-  const [L0, a0, b0] = srgbToOklab(originalRGB);
-  const [L1, a1, b1] = srgbToOklab(oledSimulated);
-  const deltaE =
-    Math.hypot(L1 - L0, a1 - a0, b1 - b0) * 100;
+  const origLab = srgbToCielab(originalRGB);
+  const oledLab = srgbToCielab(oledSimulated);
+  const lcdLab = srgbToCielab(lcdSimulated);
+  const oledDiff = computeCielabDifference(originalRGB, oledSimulated);
 
   return {
     original: originalRGB,
@@ -458,12 +598,17 @@ function computeColorComparison(originalRGB: ColorRGB, strength: number) {
     oledHex: rgbToHex(oledSimulated),
     lcdSimulated,
     lcdHex: rgbToHex(lcdSimulated),
-    lightness,
-    oledLightness,
-    lcdLightness,
-    lightnessChange: oledLightness - lightness,
-    lcdLightnessChange: lcdLightness - lightness,
-    perceptualDelta: deltaE,
+    origLab,
+    oledLab,
+    lightness: origLab.L,
+    oledLightness: oledLab.L,
+    lcdLightness: lcdLab.L,
+    lightnessChange: oledLab.L - origLab.L,
+    lcdLightnessChange: lcdLab.L - origLab.L,
+    cielabDeltaE: oledDiff.deltaE,
+    cielabDeltaC: oledDiff.deltaC,
+    cielabDeltaL: oledDiff.deltaL,
+    perceptualDelta: oledDiff.deltaE,
   };
 }
 
@@ -477,12 +622,25 @@ figma.showUI(__html__, {
   themeColors: true,
 });
 
+const PLUGIN_KEY_ORIGINAL = "oledSimOriginal";
+const PLUGIN_KEY_ACTIVE = "oledSimActive";
+const PLUGIN_KEY_PAGE_BG = "oledSimPageBg";
+const PLUGIN_KEY_PREVIEW = "oledSimPreview";
+
+interface SavedTextSegment {
+  start: number;
+  end: number;
+  fills: Paint[];
+}
+
 interface SavedNodePaints {
   fills?: Paint[];
   strokes?: Paint[];
+  fillStyleId?: string;
+  strokeStyleId?: string;
+  mixedTextSegments?: SavedTextSegment[];
 }
 
-let isSimulationActive = false;
 let simulationMode: SimulationMode = "oled";
 let simulationScope: SimulationScope = "page";
 let simulationStrength = 1.0;
@@ -490,29 +648,100 @@ let simulationStrength = 1.0;
 const originalNodePaints = new Map<string, SavedNodePaints>();
 const previewCloneIds = new Set<string>();
 let originalPageBackgrounds: Paint[] | null = null;
+let lastSkippedVideoCount = 0;
+
+function getNodePluginData(node: BaseNode, key: string): string {
+  if ("getPluginData" in node && typeof node.getPluginData === "function") {
+    return node.getPluginData(key) || "";
+  }
+  return "";
+}
+
+function setNodePluginData(node: BaseNode, key: string, value: string): void {
+  if ("setPluginData" in node && typeof node.setPluginData === "function") {
+    node.setPluginData(key, value);
+  }
+}
 
 function isPreviewCloneNode(node: BaseNode): boolean {
   if (previewCloneIds.has(node.id)) return true;
-  if ("getPluginData" in node && typeof node.getPluginData === "function") {
-    return node.getPluginData("oledSimPreview") === "1";
-  }
-  return false;
+  return getNodePluginData(node, PLUGIN_KEY_PREVIEW) === "1";
 }
 
 function markAsPreviewClone(node: SceneNode): void {
-  previewCloneIds.add(node.id);
-  if ("setPluginData" in node && typeof node.setPluginData === "function") {
-    node.setPluginData("oledSimPreview", "1");
-  }
+  const stamp = (target: SceneNode) => {
+    previewCloneIds.add(target.id);
+    setNodePluginData(target, PLUGIN_KEY_PREVIEW, "1");
+    setNodePluginData(target, PLUGIN_KEY_ORIGINAL, "");
+    setNodePluginData(target, PLUGIN_KEY_ACTIVE, "");
+  };
+  stamp(node);
   if ("findAll" in node) {
     for (const desc of node.findAll(() => true)) {
-      previewCloneIds.add(desc.id);
-      if ("setPluginData" in desc && typeof desc.setPluginData === "function") {
-        desc.setPluginData("oledSimPreview", "1");
-      }
+      stamp(desc);
     }
   }
 }
+
+function readSavedNodePaints(node: BaseNode): SavedNodePaints | undefined {
+  const raw = getNodePluginData(node, PLUGIN_KEY_ORIGINAL);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as SavedNodePaints;
+      if (parsed && typeof parsed === "object") {
+        return parsed;
+      }
+    } catch {
+      // Fall back to in-memory map if JSON is malformed
+    }
+  }
+  return originalNodePaints.get(node.id);
+}
+
+function writeSavedNodePaints(node: BaseNode, data: SavedNodePaints): void {
+  originalNodePaints.set(node.id, data);
+  setNodePluginData(node, PLUGIN_KEY_ORIGINAL, JSON.stringify(data));
+  setNodePluginData(node, PLUGIN_KEY_ACTIVE, "1");
+}
+
+function clearSavedNodePaints(node: BaseNode): void {
+  originalNodePaints.delete(node.id);
+  setNodePluginData(node, PLUGIN_KEY_ORIGINAL, "");
+  setNodePluginData(node, PLUGIN_KEY_ACTIVE, "");
+}
+
+function readSavedPageBackgrounds(): Paint[] | null {
+  const raw = getNodePluginData(figma.currentPage, PLUGIN_KEY_PAGE_BG);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Paint[];
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // Fall back to in-memory reference
+    }
+  }
+  return originalPageBackgrounds;
+}
+
+function detectPersistedSimulationOnPage(): boolean {
+  if (originalNodePaints.size > 0 || originalPageBackgrounds !== null) {
+    return true;
+  }
+  if (getNodePluginData(figma.currentPage, PLUGIN_KEY_PAGE_BG) !== "") {
+    return true;
+  }
+  const activeNodes = figma.currentPage.findAll(
+    (n) =>
+      !isPreviewCloneNode(n) &&
+      (getNodePluginData(n, PLUGIN_KEY_ACTIVE) === "1" ||
+        getNodePluginData(n, PLUGIN_KEY_ORIGINAL) !== ""),
+  );
+  return activeNodes.length > 0;
+}
+
+let isSimulationActive = detectPersistedSimulationOnPage();
 
 function clonePaint(paint: Paint): Paint {
   if (paint.type === "SOLID") {
@@ -542,9 +771,15 @@ function transformPaintArray(
   paints: readonly Paint[],
   mode: SimulationMode,
   strength: number,
-): { paints: Paint[]; count: number } {
+): { paints: Paint[]; count: number; skippedVideos: number } {
   let count = 0;
+  let skippedVideos = 0;
+
   const nextPaints = paints.map((paint) => {
+    if (paint.type === "VIDEO") {
+      skippedVideos++;
+      return paint;
+    }
     if (paint.type === "SOLID") {
       const simulated = simulateByMode(
         figmaColorToRgb(paint.color),
@@ -586,7 +821,15 @@ function transformPaintArray(
     return paint;
   });
 
-  return { paints: nextPaints, count };
+  return { paints: nextPaints, count, skippedVideos };
+}
+
+function notifySkippedVideosIfAny(skippedVideos: number): void {
+  if (skippedVideos > 0) {
+    figma.notify(
+      `Skipped ${skippedVideos} video/animated fill(s) — simulation targets static shapes and text.`,
+    );
+  }
 }
 
 function collectTargetNodes(scope: SimulationScope): SceneNode[] {
@@ -624,60 +867,130 @@ function applySimulationToNodes(
   mode: SimulationMode,
   strength: number,
   saveOriginals: boolean,
-): number {
+): { processedCount: number; skippedVideos: number } {
   let processedCount = 0;
+  let totalSkippedVideos = 0;
 
   for (const node of nodes) {
+    const existingSaved = saveOriginals ? readSavedNodePaints(node) : undefined;
     const savedEntry: SavedNodePaints | undefined = saveOriginals
-      ? originalNodePaints.get(node.id) || {}
+      ? existingSaved || {}
       : undefined;
+    let nodeMutated = false;
 
-    if ("fills" in node && Array.isArray(node.fills)) {
-      let baseFills = node.fills as readonly Paint[];
-      if (saveOriginals) {
-        if (savedEntry!.fills) {
-          baseFills = savedEntry!.fills;
-        } else {
-          savedEntry!.fills = baseFills.map(clonePaint);
+    if ("fills" in node) {
+      if (Array.isArray(node.fills)) {
+        let baseFills = node.fills as readonly Paint[];
+        if (saveOriginals && savedEntry) {
+          if (savedEntry.fills) {
+            baseFills = savedEntry.fills;
+          } else {
+            savedEntry.fills = baseFills.map(clonePaint);
+            if (
+              "fillStyleId" in node &&
+              typeof node.fillStyleId === "string" &&
+              node.fillStyleId.length > 0
+            ) {
+              savedEntry.fillStyleId = node.fillStyleId;
+            }
+          }
         }
-      }
-      const { paints, count } = transformPaintArray(baseFills, mode, strength);
-      if (count > 0) {
-        node.fills = paints;
-        processedCount += count;
+        const { paints, count, skippedVideos } = transformPaintArray(
+          baseFills,
+          mode,
+          strength,
+        );
+        totalSkippedVideos += skippedVideos;
+        if (count > 0) {
+          node.fills = paints;
+          processedCount += count;
+          nodeMutated = true;
+        }
+      } else if (
+        node.type === "TEXT" &&
+        node.fills === figma.mixed &&
+        "getStyledTextSegments" in node &&
+        "setRangeFills" in node
+      ) {
+        let baseSegments: SavedTextSegment[];
+        if (saveOriginals && savedEntry) {
+          if (savedEntry.mixedTextSegments) {
+            baseSegments = savedEntry.mixedTextSegments;
+          } else {
+            const rawSegs = node.getStyledTextSegments(["fills"]);
+            baseSegments = rawSegs.map((seg) => ({
+              start: seg.start,
+              end: seg.end,
+              fills: (seg.fills as readonly Paint[]).map(clonePaint),
+            }));
+            savedEntry.mixedTextSegments = baseSegments;
+          }
+        } else {
+          baseSegments = node.getStyledTextSegments(["fills"]).map((seg) => ({
+            start: seg.start,
+            end: seg.end,
+            fills: (seg.fills as readonly Paint[]).map(clonePaint),
+          }));
+        }
+
+        for (const seg of baseSegments) {
+          const { paints, count, skippedVideos } = transformPaintArray(
+            seg.fills,
+            mode,
+            strength,
+          );
+          totalSkippedVideos += skippedVideos;
+          if (count > 0) {
+            node.setRangeFills(seg.start, seg.end, paints);
+            processedCount += count;
+            nodeMutated = true;
+          }
+        }
       }
     }
 
     if ("strokes" in node && Array.isArray(node.strokes)) {
       let baseStrokes = node.strokes as readonly Paint[];
-      if (saveOriginals) {
-        if (savedEntry!.strokes) {
-          baseStrokes = savedEntry!.strokes;
+      if (saveOriginals && savedEntry) {
+        if (savedEntry.strokes) {
+          baseStrokes = savedEntry.strokes;
         } else {
-          savedEntry!.strokes = baseStrokes.map(clonePaint);
+          savedEntry.strokes = baseStrokes.map(clonePaint);
+          if (
+            "strokeStyleId" in node &&
+            typeof node.strokeStyleId === "string" &&
+            node.strokeStyleId.length > 0
+          ) {
+            savedEntry.strokeStyleId = node.strokeStyleId;
+          }
         }
       }
-      const { paints, count } = transformPaintArray(
+      const { paints, count, skippedVideos } = transformPaintArray(
         baseStrokes,
         mode,
         strength,
       );
+      totalSkippedVideos += skippedVideos;
       if (count > 0) {
         node.strokes = paints;
         processedCount += count;
+        nodeMutated = true;
       }
     }
 
     if (
       saveOriginals &&
       savedEntry &&
-      (savedEntry.fills || savedEntry.strokes)
+      (nodeMutated || existingSaved !== undefined) &&
+      (savedEntry.fills ||
+        savedEntry.strokes ||
+        savedEntry.mixedTextSegments)
     ) {
-      originalNodePaints.set(node.id, savedEntry);
+      writeSavedNodePaints(node, savedEntry);
     }
   }
 
-  return processedCount;
+  return { processedCount, skippedVideos: totalSkippedVideos };
 }
 
 function applySimulation(
@@ -688,62 +1001,120 @@ function applySimulation(
   const nodes = collectTargetNodes(scope).filter(
     (n) => !isPreviewCloneNode(n),
   );
-  let processedCount = applySimulationToNodes(nodes, mode, strength, true);
+  const { processedCount: nodeColors, skippedVideos: nodeVideos } =
+    applySimulationToNodes(nodes, mode, strength, true);
+  let processedCount = nodeColors;
+  let totalSkippedVideos = nodeVideos;
 
   if (scope === "page" && Array.isArray(figma.currentPage.backgrounds)) {
+    const persistedBgs = readSavedPageBackgrounds();
     const baseBgs =
-      originalPageBackgrounds ||
+      persistedBgs ||
       (figma.currentPage.backgrounds as readonly Paint[]).map(clonePaint);
-    if (!originalPageBackgrounds) {
-      originalPageBackgrounds = baseBgs.map(clonePaint);
-    }
-    const { paints, count } = transformPaintArray(baseBgs, mode, strength);
+    const { paints, count, skippedVideos } = transformPaintArray(
+      baseBgs,
+      mode,
+      strength,
+    );
+    totalSkippedVideos += skippedVideos;
     if (count > 0) {
+      if (!persistedBgs) {
+        originalPageBackgrounds = baseBgs.map(clonePaint);
+        setNodePluginData(
+          figma.currentPage,
+          PLUGIN_KEY_PAGE_BG,
+          JSON.stringify(originalPageBackgrounds),
+        );
+      }
       figma.currentPage.backgrounds = paints;
       processedCount += count;
     }
   }
 
+  lastSkippedVideoCount = totalSkippedVideos;
+  notifySkippedVideosIfAny(totalSkippedVideos);
   return processedCount;
 }
 
+function restoreStyleIdSafely(
+  node: SceneNode,
+  prop: "fillStyleId" | "strokeStyleId",
+  styleId: string,
+): void {
+  if (!(prop in node) || !styleId) return;
+  try {
+    (node as unknown as Record<string, string>)[prop] = styleId;
+  } catch {
+    const asyncMethod =
+      prop === "fillStyleId" ? "setFillStyleIdAsync" : "setStrokeStyleIdAsync";
+    const maybeAsync = (
+      node as unknown as Record<string, ((id: string) => Promise<void>) | undefined>
+    )[asyncMethod];
+    if (typeof maybeAsync === "function") {
+      maybeAsync.call(node, styleId).catch(() => {});
+    }
+  }
+}
+
 function restoreOriginalColors(): void {
-  if (originalNodePaints.size > 0) {
-    const allNodes = figma.currentPage.findAll(
-      (node) => originalNodePaints.has(node.id),
-    );
-    for (const node of allNodes) {
-      const saved = originalNodePaints.get(node.id);
-      if (!saved) continue;
-      if (saved.fills && "fills" in node && Array.isArray(node.fills)) {
+  const candidateNodes = figma.currentPage.findAll(
+    (node) =>
+      !isPreviewCloneNode(node) &&
+      (originalNodePaints.has(node.id) ||
+        getNodePluginData(node, PLUGIN_KEY_ACTIVE) === "1" ||
+        getNodePluginData(node, PLUGIN_KEY_ORIGINAL) !== ""),
+  );
+
+  for (const node of candidateNodes) {
+    const saved = readSavedNodePaints(node);
+    if (saved) {
+      if (
+        saved.mixedTextSegments &&
+        node.type === "TEXT" &&
+        "setRangeFills" in node
+      ) {
+        for (const seg of saved.mixedTextSegments) {
+          node.setRangeFills(seg.start, seg.end, seg.fills.map(clonePaint));
+        }
+      } else if (saved.fills && "fills" in node) {
         node.fills = saved.fills.map(clonePaint);
+        if (saved.fillStyleId) {
+          restoreStyleIdSafely(node, "fillStyleId", saved.fillStyleId);
+        }
       }
+
       if (saved.strokes && "strokes" in node && Array.isArray(node.strokes)) {
         node.strokes = saved.strokes.map(clonePaint);
+        if (saved.strokeStyleId) {
+          restoreStyleIdSafely(node, "strokeStyleId", saved.strokeStyleId);
+        }
       }
     }
-    originalNodePaints.clear();
+    clearSavedNodePaints(node);
   }
+  originalNodePaints.clear();
 
-  if (originalPageBackgrounds) {
-    figma.currentPage.backgrounds = originalPageBackgrounds.map(clonePaint);
-    originalPageBackgrounds = null;
+  const savedPageBgs = readSavedPageBackgrounds();
+  if (savedPageBgs) {
+    figma.currentPage.backgrounds = savedPageBgs.map(clonePaint);
   }
+  originalPageBackgrounds = null;
+  setNodePluginData(figma.currentPage, PLUGIN_KEY_PAGE_BG, "");
 }
 
 function duplicatePreviewSelection(
   mode: SimulationMode,
   strength: number,
-): { cloneCount: number; colorCount: number } {
+): { cloneCount: number; colorCount: number; skippedVideos: number } {
   const selection = figma.currentPage.selection;
   if (selection.length === 0) {
-    return { cloneCount: 0, colorCount: 0 };
+    return { cloneCount: 0, colorCount: 0, skippedVideos: 0 };
   }
 
   const createdClones: SceneNode[] = [];
   let totalColors = 0;
+  let totalSkippedVideos = 0;
 
-  // Compute rightmost X across selected items for clean side-by-side offset
   let maxRightX = -Infinity;
   for (const node of selection) {
     const bounds = node.absoluteBoundingBox;
@@ -768,7 +1139,6 @@ function duplicatePreviewSelection(
 
     const origBounds = node.absoluteBoundingBox;
     if (isAutoLayoutParent && origBounds) {
-      // Place on currentPage next to original so Auto Layout containers aren't mutated
       figma.currentPage.appendChild(cloned);
       cloned.x = maxRightX + 40 + runningOffset;
       cloned.y = origBounds.y;
@@ -796,7 +1166,14 @@ function duplicatePreviewSelection(
       }
     }
 
-    totalColors += applySimulationToNodes(targets, mode, strength, false);
+    const { processedCount, skippedVideos } = applySimulationToNodes(
+      targets,
+      mode,
+      strength,
+      false,
+    );
+    totalColors += processedCount;
+    totalSkippedVideos += skippedVideos;
     markAsPreviewClone(cloned);
     createdClones.push(cloned);
   }
@@ -806,7 +1183,13 @@ function duplicatePreviewSelection(
     figma.viewport.scrollAndZoomIntoView(createdClones);
   }
 
-  return { cloneCount: createdClones.length, colorCount: totalColors };
+  lastSkippedVideoCount = totalSkippedVideos;
+  notifySkippedVideosIfAny(totalSkippedVideos);
+  return {
+    cloneCount: createdClones.length,
+    colorCount: totalColors,
+    skippedVideos: totalSkippedVideos,
+  };
 }
 
 function extractPrimaryColorFromPaints(
@@ -840,15 +1223,29 @@ function getSelectedColorInfo(strength: number) {
   }
 
   const node = selection[0];
-  const saved = isSimulationActive
-    ? originalNodePaints.get(node.id)
-    : undefined;
+  const saved = isSimulationActive ? readSavedNodePaints(node) : undefined;
 
   let color: ColorRGB | null = null;
   if (saved && saved.fills) {
     color = extractPrimaryColorFromPaints(saved.fills);
+  } else if (saved && saved.mixedTextSegments) {
+    for (const seg of saved.mixedTextSegments) {
+      color = extractPrimaryColorFromPaints(seg.fills);
+      if (color) break;
+    }
   } else if ("fills" in node) {
-    color = extractPrimaryColorFromPaints(node.fills);
+    if (
+      node.type === "TEXT" &&
+      node.fills === figma.mixed &&
+      "getStyledTextSegments" in node
+    ) {
+      for (const seg of node.getStyledTextSegments(["fills"])) {
+        color = extractPrimaryColorFromPaints(seg.fills);
+        if (color) break;
+      }
+    } else {
+      color = extractPrimaryColorFromPaints(node.fills);
+    }
   }
 
   if (!color) {
@@ -888,6 +1285,7 @@ figma.on("selectionchange", () => {
 figma.ui.onmessage = (msg) => {
   switch (msg.type) {
     case "init":
+      isSimulationActive = detectPersistedSimulationOnPage();
       figma.ui.postMessage({
         type: "init-state",
         isActive: isSimulationActive,
@@ -900,7 +1298,7 @@ figma.ui.onmessage = (msg) => {
       break;
 
     case "toggle-simulation": {
-      if (!isSimulationActive) {
+      if (!isSimulationActive && !detectPersistedSimulationOnPage()) {
         simulationMode = msg.mode || simulationMode;
         simulationScope = msg.scope || simulationScope;
         if (typeof msg.strength === "number") {
@@ -935,9 +1333,11 @@ figma.ui.onmessage = (msg) => {
           strength: simulationStrength,
           colorCount: count,
         });
-        figma.notify(
-          `${simulationMode.toUpperCase()} simulation active (${count} colors, ${Math.round(simulationStrength * 100)}%)`,
-        );
+        if (lastSkippedVideoCount === 0) {
+          figma.notify(
+            `${simulationMode.toUpperCase()} simulation active (${count} colors, ${Math.round(simulationStrength * 100)}%)`,
+          );
+        }
         sendSelectionUpdate();
       } else {
         isSimulationActive = false;
@@ -964,9 +1364,11 @@ figma.ui.onmessage = (msg) => {
           mode: simulationMode,
           colorCount: count,
         });
-        figma.notify(
-          `Switched to ${simulationMode.toUpperCase()} View (${count} colors)`,
-        );
+        if (lastSkippedVideoCount === 0) {
+          figma.notify(
+            `Switched to ${simulationMode.toUpperCase()} View (${count} colors)`,
+          );
+        }
       }
       break;
 
@@ -991,7 +1393,8 @@ figma.ui.onmessage = (msg) => {
 
     case "change-scope":
       if (msg.scope === "selection" || msg.scope === "page") {
-        const wasActive = isSimulationActive;
+        const wasActive =
+          isSimulationActive || detectPersistedSimulationOnPage();
         if (wasActive) {
           restoreOriginalColors();
           isSimulationActive = false;
@@ -1021,18 +1424,15 @@ figma.ui.onmessage = (msg) => {
         break;
       }
 
-      // If in-place simulation is currently mutating selected nodes, temporarily restore originals
-      // before cloning so the duplicate doesn't get double-simulated, and re-apply to original selection.
       const previousSelection = [...figma.currentPage.selection];
-      const wasActive = isSimulationActive;
+      const wasActive =
+        isSimulationActive || detectPersistedSimulationOnPage();
       if (wasActive) {
         restoreOriginalColors();
       }
 
-      const { cloneCount, colorCount } = duplicatePreviewSelection(
-        mode,
-        strength,
-      );
+      const { cloneCount, colorCount, skippedVideos } =
+        duplicatePreviewSelection(mode, strength);
 
       if (wasActive) {
         const createdSelection = [...figma.currentPage.selection];
@@ -1047,9 +1447,11 @@ figma.ui.onmessage = (msg) => {
         cloneCount,
         colorCount,
       });
-      figma.notify(
-        `Created ${cloneCount} ${mode.toUpperCase()} preview clone(s) (${colorCount} colors)`,
-      );
+      if (skippedVideos === 0) {
+        figma.notify(
+          `Created ${cloneCount} ${mode.toUpperCase()} preview clone(s) (${colorCount} colors)`,
+        );
+      }
       break;
     }
 
@@ -1071,7 +1473,7 @@ figma.ui.onmessage = (msg) => {
 };
 
 figma.on("close", () => {
-  if (isSimulationActive) {
+  if (isSimulationActive || detectPersistedSimulationOnPage()) {
     restoreOriginalColors();
   }
 });

@@ -4,7 +4,8 @@
   "main": "code.js",
   "scripts": {
     "build": "tsc",
-    "test": "node tests/color-math.test.js"
+    "test": "node tests/color-math.test.js",
+    "eval:report": "node evaluation/extract-cielab-report.js"
   },
   "keywords": [],
   "author": "",

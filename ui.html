@@ -621,11 +621,11 @@
 
         <div class="analysis">
           <div class="analysis-row">
-            <span class="analysis-label">Perceptual Shift (OLED):</span>
+            <span class="analysis-label">CIELAB Perceptual Shift (OLED):</span>
             <span class="impact-badge impact-low" id="impactBadge">-</span>
           </div>
           <div class="analysis-row">
-            <span class="analysis-label">OKLab Delta / L* Shift:</span>
+            <span class="analysis-label">CIELAB ΔE* · ΔC* · ΔL* (D65):</span>
             <span class="analysis-value" id="deltaSummary">-</span>
           </div>
         </div>
@@ -740,18 +740,29 @@
         oledMeta.textContent = `L* ${data.oledLightness.toFixed(1)} (${dOled >= 0 ? "+" : ""}${dOled.toFixed(1)})`;
         lcdMeta.textContent = `L* ${data.lcdLightness.toFixed(1)} (${dLcd >= 0 ? "+" : ""}${dLcd.toFixed(1)})`;
 
-        const delta = data.perceptualDelta;
-        deltaSummary.textContent = `ΔE ${delta.toFixed(1)} · ΔL* ${dOled >= 0 ? "+" : ""}${dOled.toFixed(1)}`;
+        const deltaE =
+          typeof data.cielabDeltaE === "number"
+            ? data.cielabDeltaE
+            : data.perceptualDelta;
+        const deltaC =
+          typeof data.cielabDeltaC === "number" ? data.cielabDeltaC : 0;
+        const deltaL =
+          typeof data.cielabDeltaL === "number"
+            ? data.cielabDeltaL
+            : -dOled;
 
-        if (delta >= 7 || Math.abs(dOled) >= 8) {
-          impactBadge.textContent = "High Shift";
-          impactBadge.className = "impact-badge impact-high";
-        } else if (delta >= 3 || Math.abs(dOled) >= 3.5) {
-          impactBadge.textContent = "Medium Shift";
+        const fmtSigned = (n) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}`;
+        deltaSummary.textContent = `ΔE* ${deltaE.toFixed(2)} · ΔC* ${fmtSigned(deltaC)} · ΔL* ${fmtSigned(deltaL)}`;
+
+        if (deltaE <= 1.0) {
+          impactBadge.textContent = "Imperceptible (≤1)";
+          impactBadge.className = "impact-badge impact-low";
+        } else if (deltaE <= 5.0) {
+          impactBadge.textContent = "Perceptible Shift";
           impactBadge.className = "impact-badge impact-medium";
         } else {
-          impactBadge.textContent = "Low Shift";
-          impactBadge.className = "impact-badge impact-low";
+          impactBadge.textContent = "High OLED Shift";
+          impactBadge.className = "impact-badge impact-high";
         }
       }
 
@@ -768,13 +779,51 @@
         }
       }
 
-      function copyHex(el) {
-        const val = el.textContent;
-        if (!val || val === "-") return;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(val).catch(() => {});
+      function fallbackCopyText(text) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        ta.style.left = "-9999px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        let ok = false;
+        try {
+          ok = document.execCommand("copy");
+        } catch (err) {
+          ok = false;
         }
-        flashToast(`Copied ${val}`, "Clipboard");
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      async function copyHex(el) {
+        const val = el.textContent ? el.textContent.trim() : "";
+        if (!val || val === "-") return;
+
+        let copied = false;
+        if (
+          navigator.clipboard &&
+          typeof navigator.clipboard.writeText === "function"
+        ) {
+          try {
+            await navigator.clipboard.writeText(val);
+            copied = true;
+          } catch (err) {
+            copied = fallbackCopyText(val);
+          }
+        } else {
+          copied = fallbackCopyText(val);
+        }
+
+        if (copied) {
+          flashToast(`Copied ${val}`, "Clipboard");
+        } else {
+          flashToast("Copy failed — select text manually", "Clipboard");
+        }
       }
 
       // Event listeners
